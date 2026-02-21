@@ -12,6 +12,6 @@ export interface SearchResult {
 }
 
 export const searchArticles = async (query: string): Promise<SearchResult[]> => {
-	const response = await axios.post<SearchResult[]>(`${API_URL}/search`, { query });
+	const response = await axios.get<SearchResult[]>(`${API_URL}/search`, { params: { query } });
 	return response.data;
 };

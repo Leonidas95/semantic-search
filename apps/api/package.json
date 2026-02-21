@@ -58,13 +58,16 @@
 			"ts"
 		],
 		"rootDir": "src",
-		"testRegex": ".*\\.spec\\.ts$",
+		"testRegex": ".*\\.test\\.ts$",
 		"transform": {
 			"^.+\\.(t|j)s$": "ts-jest"
 		},
 		"collectCoverageFrom": [
 			"**/*.(t|j)s"
 		],
+		"moduleNameMapper": {
+			"^src/(.*)$": "<rootDir>/$1"
+		},
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node"
 	}

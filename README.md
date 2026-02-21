@@ -1,54 +1,65 @@
-# Semantic Search Monorepo
+# 🔍 Semantic Search Engine
 
-A modern, high-performance monorepo for a semantic search service, built with Turborepo, NestJS, Vite, React, and Biome.
+## 🏗️ Architecture & Flow
 
-## Project Structure
+1.  **Ingest**: The `api` service fetches items from RSS feeds.
+2.  **Process**: Content is sanitized, normalized, and chunked.
+3.  **Embed**: Each chunk is converted into a vector (embedding) using a local BERT-based model.
+4.  **Index**: Vectors and metadata are stored in **ChromaDB**.
+5.  **Search**: Queries from the `web` frontend are embedded and compared against the index using cosine similarity.
 
-This monorepo includes the following applications and packages:
+### Project Structure
 
-### Applications
+- `apps/api`: NestJS backend handling the NLP pipeline and search logic.
+- `apps/web`: Vite + React + Tailwind CSS v4 frontend.
+- `packages/ui`: Shared UI component library based on Shadcn UI.
+- `packages/typescript-config`: Centralized TS rules.
 
-- `apps/api`: A backend API built with [NestJS](https://nestjs.com/).
-- `apps/web`: A frontend web application built with [Vite](https://vitejs.dev/), [React](https://reactjs.org/), and [Tailwind CSS v4](https://tailwindcss.com/).
+---
 
-### Packages
+## 🏁 Getting Started
 
-- `@repo/ui`: A shared UI component library based on [Shadcn UI](https://ui.shadcn.com/) patterns, including core components like Button, Input, and Field.
-- `@repo/typescript-config`: Shared TypeScript configurations used throughout the monorepo.
+### Prerequisites
 
-## Tooling & Features
+- [Node.js](https://nodejs.org/) (v18+)
+- [Docker](https://www.docker.com/) (for ChromaDB)
 
-- **[Turborepo](https://turborepo.dev/)**: High-performance monorepo build system.
-- **[Biome](https://biomejs.dev/)**: One toolchain for web projects, replacing ESLint and Prettier for blazing-fast linting and formatting.
-- **[Husky](https://typicode.github.io/husky/)**: Git hooks for ensuring code quality (pre-commit checks).
-- **[Tailwind CSS v4](https://tailwindcss.com/blog/tailwindcss-v4-alpha)**: Using the new Vite plugin for optimal performance and developer experience.
-
-## Getting Started
-
-### Installation
+### 1. Installation
 
 ```sh
 npm install
 ```
 
-### Development
+### 2. Database Setup
 
-To start all applications in development mode:
+Initialize the SQLite metadata database and run migrations:
+
+```sh
+npm run migrate:up -w apps/api
+```
+
+### 3. Start Vector Store
+
+Launch ChromaDB using Docker:
+
+```sh
+docker run -p 8000:8000 chromadb/chroma
+```
+
+### 4. Import Data
+
+Import articles from configured RSS feeds to populate your search index:
+
+```sh
+npm run import -w apps/api
+```
+
+### 5. Running the Apps
+
+Start the entire stack in development mode:
 
 ```sh
 npx turbo dev
 ```
 
-To develop a specific app (e.g., `web`):
-
-```sh
-npx turbo dev --filter=web
-```
-
-### Building
-
-To build all apps and packages:
-
-```sh
-npx turbo build
-```
+The web interface will be available at `http://localhost:5173`.

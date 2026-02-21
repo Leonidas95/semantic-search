@@ -27,78 +27,94 @@ async function bootstrap() {
 	const vectorRepository = app.get(VectorRepository);
 	const embeddingService = app.get(EmbeddingService);
 
-	for (const url of FEED_URLS) {
-		console.log(`Fetching feed: ${url}`);
-		const items = await fetchFeed(url);
-		console.log(`Found ${items.length} items`);
+	// Process feeds in parallel (limited)
+	await Promise.all(
+		FEED_URLS.map(async (url) => {
+			console.log(`Fetching feed: ${url}`);
+			const items = await fetchFeed(url);
+			console.log(`Found ${items.length} items for ${url}`);
 
-		for (const item of items) {
-			if (!item.link || !item.title || !item.content) {
-				console.log(`Skipping incomplete item: ${item.title}`);
-				continue;
+			// Process articles within a feed with a bit of concurrency
+			// We use a small batch size to avoid overwhelming memory/ONNX
+			const BATCH_SIZE = 3;
+			for (let i = 0; i < items.length; i += BATCH_SIZE) {
+				const batch = items.slice(i, i + BATCH_SIZE);
+
+				await Promise.all(
+					batch.map(async (item) => {
+						if (!item.link || !item.title || !item.content) {
+							return;
+						}
+
+						const existing = await articleRepository.findByUrl(item.link);
+						if (existing) {
+							return;
+						}
+
+						const articleId = uuidv4();
+						const article = {
+							id: articleId,
+							title: item.title,
+							content: item.content,
+							url: item.link,
+							source: new URL(url).hostname,
+							published_at: item.isoDate || new Date().toISOString(),
+						};
+
+						try {
+							await articleRepository.create(article);
+
+							// --- Optimized Chunking ---
+							const cleanContent = item.contentSnippet || item.content.replace(/<[^>]*>?/gm, '');
+							const words = cleanContent.split(/\s+/);
+
+							// Smaller chunk size for better granularity and to fit model token limits (512 tokens)
+							// 256 words is safe for ~384-512 tokens
+							const CHUNK_SIZE = 256;
+							const OVERLAP_SIZE = 40;
+							const chunks: string[] = [];
+
+							if (words.length <= CHUNK_SIZE) {
+								chunks.push(words.join(' '));
+							} else {
+								for (let j = 0; j < words.length; j += CHUNK_SIZE - OVERLAP_SIZE) {
+									const chunk = words.slice(j, j + CHUNK_SIZE).join(' ');
+									if (chunk.length > 50) {
+										chunks.push(chunk);
+									}
+									if (j + CHUNK_SIZE >= words.length) break;
+								}
+							}
+
+							if (chunks.length === 0) return;
+
+							// --- Batch Embedding ---
+							const embeddings = await embeddingService.generateEmbeddings(chunks);
+
+							const ids = chunks.map((_, index) => `${articleId}_${index}`);
+							const metadatas = chunks.map((_, index) => ({
+								articleId,
+								title: article.title,
+								url: article.url,
+								source: article.source,
+								publishedAt: article.published_at,
+								chunkIndex: index,
+							}));
+
+							await vectorRepository.addDocuments({
+								ids,
+								embeddings,
+								metadatas,
+								documents: chunks,
+							});
+						} catch (e) {
+							console.error(`Failed to process article ${item.title}:`, e);
+						}
+					}),
+				);
 			}
-
-			const existing = await articleRepository.findByUrl(item.link);
-			if (existing) {
-				console.log(`Article already exists: ${item.title}`);
-				continue;
-			}
-
-			const articleId = uuidv4();
-			const article = {
-				id: articleId,
-				title: item.title,
-				content: item.content,
-				url: item.link,
-				source: new URL(url).hostname,
-				published_at: item.isoDate || new Date().toISOString(),
-			};
-
-			try {
-				await articleRepository.create(article);
-			} catch (e) {
-				console.error(`Failed to save article ${item.title}:`, e);
-				continue;
-			}
-
-			// Simple chunking by paragraphs or max length
-			const cleanContent = item.contentSnippet || item.content.replace(/<[^>]*>?/gm, '');
-			const words = cleanContent.split(/\s+/);
-			const CHUNK_SIZE = 400;
-			const chunks: string[] = [];
-
-			for (let i = 0; i < words.length; i += CHUNK_SIZE) {
-				chunks.push(words.slice(i, i + CHUNK_SIZE).join(' '));
-			}
-
-			// Generate Embeddings & Save to Vector Store
-			const ids: string[] = [];
-			const embeddings: number[][] = [];
-			const metadatas: any[] = [];
-			const documents: string[] = [];
-
-			for (let i = 0; i < chunks.length; i++) {
-				const chunkText = chunks[i];
-				if (chunkText.length < 50) continue; // Skip very small chunks
-
-				const embedding = await embeddingService.generateEmbedding(chunkText);
-
-				ids.push(`${articleId}_${i}`);
-				embeddings.push(embedding);
-				metadatas.push({
-					articleId,
-					title: article.title,
-					url: article.url,
-					source: article.source,
-					publishedAt: article.published_at,
-					chunkIndex: i,
-				});
-				documents.push(chunkText);
-			}
-
-			await vectorRepository.addDocuments({ ids, embeddings, metadatas, documents });
-		}
-	}
+		}),
+	);
 
 	console.log('Import completed.');
 	await app.close();

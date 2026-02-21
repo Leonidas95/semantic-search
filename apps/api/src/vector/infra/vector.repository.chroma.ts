@@ -12,12 +12,23 @@ export class VectorRepositoryChroma implements OnModuleInit, VectorRepository {
 	constructor(private configService: ConfigService) {}
 
 	async onModuleInit() {
-		const chromaUrl = this.configService.get<string>('CHROMA_URL', 'http://localhost:8000');
-		this.client = new ChromaClient({ path: chromaUrl });
+		const chromaUrlStr = this.configService.get<string>('CHROMA_URL', 'http://localhost:8000');
+		const url = new URL(chromaUrlStr);
+
+		this.client = new ChromaClient({
+			host: url.hostname,
+			port: url.port ? Number.parseInt(url.port) : url.protocol === 'https:' ? 443 : 80,
+			ssl: url.protocol === 'https:',
+			tenant: 'default_tenant',
+			database: 'default_database',
+		});
 
 		this.collection = await this.client.getOrCreateCollection({
 			name: this.collectionName,
 			metadata: { 'hnsw:space': 'cosine' },
+			// Explicitly set to null because we provide embeddings manually
+			// from our own EmbeddingService (transformers.js)
+			embeddingFunction: null as any,
 		});
 	}
 
